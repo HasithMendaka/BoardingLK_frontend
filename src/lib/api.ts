@@ -36,7 +36,7 @@ import type {
 } from "@/types/listings";
 
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:4000";
+  process.env.API_URL?.replace(/\/+$/, "") || "http://localhost:4000";
 
 export function resolveMediaUrl(url?: string | null): string {
   if (!url) return "";
