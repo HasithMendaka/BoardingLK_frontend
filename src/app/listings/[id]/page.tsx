@@ -113,7 +113,6 @@ function ListingDetailContent() {
 
   // Booking & Payment State
   const [selectedPlanId, setSelectedPlanId] = useState<number | null>(null);
-  const [bookingMode, setBookingMode] = useState<"dates" | "units">("dates");
   const [units, setUnits] = useState(1);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("online");
   const [notes, setNotes] = useState("");
@@ -321,12 +320,6 @@ function ListingDetailContent() {
       setBookingError("Please choose a Check-in date.");
       return;
     }
-    if (bookingMode === "dates") {
-      if (!checkOut || checkOut <= checkIn) {
-        setBookingError("Check-out date must be after Check-in date.");
-        return;
-      }
-    }
 
     setSubmittingBooking(true);
     setBookingError(null);
@@ -335,9 +328,7 @@ function ListingDetailContent() {
       const res = await bookingsApi.create({
         room_rental_plan_id: activePlan.room_rental_plan_id,
         check_in_date: checkIn,
-        ...(bookingMode === "dates"
-          ? { check_out_date: checkOut }
-          : { units: Math.max(1, units) }),
+        units: Math.max(1, units),
         payment_method: paymentMethod,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       });
@@ -1084,80 +1075,34 @@ function ListingDetailContent() {
                           )}
                         </div>
 
-                        {/* Date / Units Mode */}
-                        <div>
-                          <label className="block text-[11px] font-montserrat font-bold uppercase tracking-wider text-[#393a47] mb-1.5">
-                            Duration Mode
-                          </label>
-                          <div className="grid grid-cols-2 gap-2 mb-3">
-                            <button
-                              type="button"
-                              onClick={() => setBookingMode("dates")}
-                              className={`py-2 rounded-lg border text-xs font-montserrat font-bold ${
-                                bookingMode === "dates"
-                                  ? "bg-[#162b83] text-white border-[#162b83]"
-                                  : "bg-[#f8f9fc] text-[#393a47] border-[#e5e8ef]"
-                              }`}
-                            >
-                              Exact Check-out Date
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setBookingMode("units")}
-                              className={`py-2 rounded-lg border text-xs font-montserrat font-bold ${
-                                bookingMode === "units"
-                                  ? "bg-[#162b83] text-white border-[#162b83]"
-                                  : "bg-[#f8f9fc] text-[#393a47] border-[#e5e8ef]"
-                              }`}
-                            >
-                              By Plan Units
-                            </button>
+                        {/* Stay Duration (By Plan Units) */}
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-montserrat font-bold uppercase text-[#626262] mb-1">
+                              Check-in Date
+                            </label>
+                            <input
+                              type="date"
+                              required
+                              value={checkIn}
+                              onChange={(e) => setCheckIn(e.target.value)}
+                              className="w-full bg-[#f8f9fc] border border-[#e5e8ef] rounded-lg px-2.5 py-2 text-xs font-lato"
+                            />
                           </div>
-
-                          <div className="grid grid-cols-2 gap-2.5">
-                            <div>
-                              <label className="block text-[10px] font-montserrat font-bold uppercase text-[#626262] mb-1">
-                                Check-in Date
-                              </label>
-                              <input
-                                type="date"
-                                required
-                                value={checkIn}
-                                onChange={(e) => setCheckIn(e.target.value)}
-                                className="w-full bg-[#f8f9fc] border border-[#e5e8ef] rounded-lg px-2.5 py-2 text-xs font-lato"
-                              />
-                            </div>
-                            {bookingMode === "dates" ? (
-                              <div>
-                                <label className="block text-[10px] font-montserrat font-bold uppercase text-[#626262] mb-1">
-                                  Check-out Date
-                                </label>
-                                <input
-                                  type="date"
-                                  required
-                                  value={checkOut}
-                                  min={checkIn || undefined}
-                                  onChange={(e) => setCheckOut(e.target.value)}
-                                  className="w-full bg-[#f8f9fc] border border-[#e5e8ef] rounded-lg px-2.5 py-2 text-xs font-lato"
-                                />
-                              </div>
-                            ) : (
-                              <div>
-                                <label className="block text-[10px] font-montserrat font-bold uppercase text-[#626262] mb-1">
-                                  Units ({activePlan?.duration_type || "stay"})
-                                </label>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  required
-                                  value={units}
-                                  onChange={(e) =>
-                                    setUnits(Number(e.target.value) || 1)
-                                  }
-                                  className="w-full bg-[#f8f9fc] border border-[#e5e8ef] rounded-lg px-2.5 py-2 text-xs font-lato"
-                                />
-                              </div>
-                            )}
+                          <div>
+                            <label className="block text-[10px] font-montserrat font-bold uppercase text-[#626262] mb-1">
+                              Units ({activePlan?.duration_type || "stay"})
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              required
+                              value={units}
+                              onChange={(e) =>
+                                setUnits(Number(e.target.value) || 1)
+                              }
+                              className="w-full bg-[#f8f9fc] border border-[#e5e8ef] rounded-lg px-2.5 py-2 text-xs font-lato"
+                            />
                           </div>
                         </div>
 
