@@ -166,6 +166,14 @@ export const authApi = {
     });
   },
 
+  googleSignIn(data: { credential: string; role?: "customer" | "landlord" }) {
+    return apiRequest<ApiSuccessResponse<{ token: string }>>("/api/auth/google", {
+      method: "POST",
+      body: data,
+      token: null,
+    });
+  },
+
   me(token?: string | null) {
     return apiRequest<ApiSuccessResponse<{ user: AuthUser }>>("/api/auth/me", {
       method: "GET",

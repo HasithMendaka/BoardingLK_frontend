@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Script from "next/script";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -24,6 +25,36 @@ import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/lib/api";
 import type { Gender } from "@/types/auth";
 
+interface GoogleCredentialResponse {
+  credential?: string;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize(options: {
+            client_id: string;
+            callback: (response: GoogleCredentialResponse) => void;
+          }): void;
+          renderButton(
+            parent: HTMLElement,
+            options: {
+              theme: "outline";
+              size: "large";
+              text: "signin_with" | "signup_with";
+              shape: "rectangular";
+              width: number;
+              logo_alignment: "left";
+            }
+          ): void;
+        };
+      };
+    };
+  }
+}
+
 export interface AuthModalState {
   isOpen: boolean;
   tab: "login" | "register";
@@ -38,33 +69,6 @@ interface AuthModalProps {
   onClose: () => void;
 }
 
-function GoogleIcon() {
-  return (
-    <svg
-      className="w-4 h-4 shrink-0"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-      <path
-        fill="#4285F4"
-        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-      />
-    </svg>
-  );
-}
-
 /**
  * Split-panel Authentication Modal (Sign In / Create Account) with Google Sign-In UI.
  */
@@ -75,7 +79,7 @@ export default function AuthModal({
   onClose,
 }: AuthModalProps) {
   const router = useRouter();
-  const { login, register, user } = useAuth();
+  const { login, register, user, completeGoogleSignIn } = useAuth();
   const [authTab, setAuthTab] = useState<"login" | "register">(initialTab);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -93,30 +97,97 @@ export default function AuthModal({
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [googleNotice, setGoogleNotice] = useState<string | null>(null);
+  const [googleScriptReady, setGoogleScriptReady] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [authSuccess, setAuthSuccess] = useState(false);
+  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
+  const googleButtonRef = useRef<HTMLDivElement>(null);
+  const googleClientInitializedRef = useRef(false);
+  const googleFlowRef = useRef({ authTab, authRole, landlordFlow });
+  googleFlowRef.current = { authTab, authRole, landlordFlow };
 
-  const handleGoogleSignIn = () => {
-    setAuthError(null);
-    setGoogleNotice(null);
+  const handleGoogleCredential = useCallback(
+    async (response: GoogleCredentialResponse) => {
+      const { authTab: currentTab, authRole: currentRole, landlordFlow: isLandlordFlow } =
+        googleFlowRef.current;
 
-    const configuredGoogleUrl =
-      process.env.NEXT_PUBLIC_GOOGLE_AUTH_URL?.trim() || "";
-    if (configuredGoogleUrl) {
-      const url = new URL(configuredGoogleUrl, window.location.origin);
-      if (authTab === "register") {
-        url.searchParams.set("role", authRole);
+      setAuthError(null);
+      setGoogleNotice(null);
+      if (!response.credential) {
+        setAuthError("Google did not return an ID token. Please try again.");
+        return;
       }
-      if (landlordFlow) {
-        url.searchParams.set("redirect", "/dashboard/landlord?action=add");
+
+      setGoogleLoading(true);
+      try {
+        const authedUser = await completeGoogleSignIn(
+          response.credential,
+          currentTab === "register" ? currentRole : undefined
+        );
+
+        if (isLandlordFlow) {
+          if (authedUser.role === "landlord") {
+            onClose();
+            router.push("/dashboard/landlord?action=add");
+            return;
+          }
+          setAuthError(
+            `Signed in as ${authedUser.role}. Please use a Landlord account to add a boarding house.`
+          );
+          return;
+        }
+
+        setAuthSuccess(true);
+      } catch (err) {
+        setAuthError(
+          err instanceof Error
+            ? err.message
+            : "Google sign-in failed. Please try again."
+        );
+      } finally {
+        setGoogleLoading(false);
       }
-      window.location.href = url.toString();
+    },
+    [completeGoogleSignIn, onClose, router]
+  );
+
+  useEffect(() => {
+    const googleIdentity = window.google?.accounts.id;
+    if (
+      !googleScriptReady ||
+      !googleClientId ||
+      !googleIdentity ||
+      googleClientInitializedRef.current
+    ) {
       return;
     }
 
-    setGoogleNotice(
-      "Google Sign-In is not connected to a backend OAuth endpoint yet (API.json currently provides email & password login). Please sign in or register using your email below."
-    );
-  };
+    googleIdentity.initialize({
+      client_id: googleClientId,
+      callback: (response) => void handleGoogleCredential(response),
+    });
+    googleClientInitializedRef.current = true;
+  }, [googleClientId, googleScriptReady, handleGoogleCredential]);
+
+  useEffect(() => {
+    const container = googleButtonRef.current;
+    const googleIdentity = window.google?.accounts.id;
+    if (!googleScriptReady || !googleClientId || !container || !googleIdentity) {
+      return;
+    }
+
+    container.replaceChildren();
+    googleIdentity.renderButton(container, {
+      theme: "outline",
+      size: "large",
+      text: authTab === "login" ? "signin_with" : "signup_with",
+      shape: "rectangular",
+      width: Math.min(360, container.clientWidth || 320),
+      logo_alignment: "left",
+    });
+
+    return () => container.replaceChildren();
+  }, [authTab, googleClientId, googleScriptReady]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -353,18 +424,36 @@ export default function AuthModal({
 
               {/* Google Sign-In Button */}
               <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-[#f8f9fc] border border-[#d9dfeb] hover:border-[#162b83]/40 text-[#393a47] font-montserrat font-bold text-xs flex items-center justify-center gap-2.5 shadow-xs hover:shadow-sm transition-all cursor-pointer"
-                >
-                  <GoogleIcon />
-                  <span>
-                    {authTab === "login"
-                      ? "Sign in with Google"
-                      : "Sign up with Google"}
-                  </span>
-                </button>
+                {googleClientId ? (
+                  <>
+                    <div
+                      ref={googleButtonRef}
+                      className={`flex min-h-10 w-full justify-center ${
+                        googleLoading ? "pointer-events-none opacity-60" : ""
+                      }`}
+                    />
+                    <Script
+                      src="https://accounts.google.com/gsi/client"
+                      strategy="afterInteractive"
+                      onReady={() => setGoogleScriptReady(true)}
+                      onError={() =>
+                        setGoogleNotice(
+                          "Google Sign-In could not load. Please refresh and try again."
+                        )
+                      }
+                    />
+                    {googleLoading && (
+                      <p className="text-center text-xs font-lato text-[#626262]">
+                        Signing in with Google…
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-lato">
+                    Google Sign-In needs a web OAuth client ID. Configure
+                    NEXT_PUBLIC_GOOGLE_CLIENT_ID in the environment and redeploy.
+                  </div>
+                )}
 
                 {googleNotice && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-lato flex items-start gap-2">
