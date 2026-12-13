@@ -126,7 +126,7 @@ export default function AuthModal({
       try {
         const authedUser = await completeGoogleSignIn(
           response.credential,
-          currentTab === "register" ? currentRole : undefined
+          currentTab === "register" ? { role: currentRole } : undefined
         );
 
         if (isLandlordFlow) {
