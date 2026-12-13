@@ -50,6 +50,18 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface GoogleSignInRequest {
+  idToken: string;
+  role?: "customer" | "landlord";
+  nic?: string;
+  full_name?: string;
+  phone?: string;
+  date_of_birth?: string;
+  gender?: Gender;
+  address?: string;
+  description?: string;
+}
+
 export interface AuthSuccessData {
   token: string;
   user: AuthUser;

@@ -4,6 +4,7 @@ import type {
   AuthUser,
   ChangePasswordRequest,
   DeactivateAccountRequest,
+  GoogleSignInRequest,
   LoginRequest,
   RegisterRequest,
   UpdateProfileRequest,
@@ -171,7 +172,7 @@ export const authApi = {
     });
   },
 
-  googleSignIn(data: { idToken: string; role?: "customer" | "landlord" }) {
+  googleSignIn(data: GoogleSignInRequest) {
     return apiRequest<ApiSuccessResponse<{ token: string }>>("/api/auth/google", {
       method: "POST",
       body: data,

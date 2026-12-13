@@ -16,6 +16,7 @@ import {
 } from "@/lib/api";
 import type {
   AuthUser,
+  GoogleSignInRequest,
   LoginRequest,
   RegisterRequest,
 } from "@/types/auth";
@@ -28,7 +29,7 @@ interface AuthContextValue {
   login: (payload: LoginRequest) => Promise<AuthUser>;
   completeGoogleSignIn: (
     googleIdToken: string,
-    role?: "customer" | "landlord"
+    profile?: Omit<GoogleSignInRequest, "idToken">
   ) => Promise<AuthUser>;
   register: (payload: RegisterRequest) => Promise<AuthUser>;
   logout: () => Promise<void>;
@@ -116,11 +117,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const completeGoogleSignIn = useCallback(
     async (
       googleIdToken: string,
-      role?: "customer" | "landlord"
+      profile?: Omit<GoogleSignInRequest, "idToken">
     ): Promise<AuthUser> => {
       const authRes = await authApi.googleSignIn({
         idToken: googleIdToken,
-        ...(role ? { role } : {}),
+        ...profile,
       });
       const boardingToken = authRes.data.token;
       const userRes = await authApi.me(boardingToken);
