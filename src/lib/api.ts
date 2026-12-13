@@ -171,7 +171,7 @@ export const authApi = {
     });
   },
 
-  googleSignIn(data: { credential: string; role?: "customer" | "landlord" }) {
+  googleSignIn(data: { idToken: string; role?: "customer" | "landlord" }) {
     return apiRequest<ApiSuccessResponse<{ token: string }>>("/api/auth/google", {
       method: "POST",
       body: data,

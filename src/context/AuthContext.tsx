@@ -119,7 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       role?: "customer" | "landlord"
     ): Promise<AuthUser> => {
       const authRes = await authApi.googleSignIn({
-        credential: googleIdToken,
+        idToken: googleIdToken,
         ...(role ? { role } : {}),
       });
       const boardingToken = authRes.data.token;
