@@ -238,7 +238,9 @@ function ListingDetailContent() {
     ? Math.min(selectedRoom?.capacity ?? 1, availableBeds)
     : 1;
   const bookingPrice =
-    Number(activePlan?.price ?? 0) * (isSharedRoom ? bedCount : 1);
+    Number(activePlan?.price ?? 0) *
+    Math.max(1, units) *
+    (isSharedRoom ? bedCount : 1);
 
   useEffect(() => {
     if (maxBookableBeds > 0 && bedCount > maxBookableBeds) {
@@ -1109,7 +1111,11 @@ function ListingDetailContent() {
                                     {rp.duration_type}
                                   </div>
                                   <div className="font-montserrat font-extrabold text-sm text-[#3d3234]">
-                                    Rs. {Number(rp.price).toLocaleString()}
+                                    Rs. {(
+                                      Number(rp.price) *
+                                      Math.max(1, units) *
+                                      (isSharedRoom ? bedCount : 1)
+                                    ).toLocaleString()}
                                   </div>
                                   <div className="text-[11px] font-lato text-[#626262] truncate">
                                     {rp.plan_name}
