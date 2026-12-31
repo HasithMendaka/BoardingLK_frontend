@@ -235,7 +235,7 @@ function ListingDetailContent() {
       )
     : 1;
   const maxBookableBeds = isSharedRoom
-    ? Math.min(2, selectedRoom?.capacity ?? 1, availableBeds)
+    ? Math.min(selectedRoom?.capacity ?? 1, availableBeds)
     : 1;
   const bookingPrice =
     Number(activePlan?.price ?? 0) * (isSharedRoom ? bedCount : 1);
@@ -1142,7 +1142,9 @@ function ListingDetailContent() {
                               {availability &&
                               typeof availability.remaining_slots === "number"
                                 ? `${availability.remaining_slots} bed${availability.remaining_slots === 1 ? "" : "s"} available for these dates. `
-                                : "Up to two beds can be reserved together. "}
+                                : maxBookableBeds > 0
+                                ? `Up to ${maxBookableBeds} ${maxBookableBeds === 1 ? "bed" : "beds"} can be reserved together. `
+                                : "No beds are currently available. "}
                               Estimated total: Rs. {bookingPrice.toLocaleString()}
                             </p>
                           </div>
