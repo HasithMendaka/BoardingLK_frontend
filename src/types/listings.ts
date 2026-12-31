@@ -121,6 +121,7 @@ export interface BookingRecord {
   customer_gender?: Gender | null;
   room_id: number;
   room_rental_plan_id: number;
+  bed_count?: number;
   booking_date?: string;
   check_in_date: string;
   check_out_date: string;
@@ -144,6 +145,7 @@ export interface CreateBookingPayload {
   check_in_date: string;
   check_out_date?: string;
   units?: number;
+  bed_count?: number;
   payment_method: PaymentMethod;
   notes?: string;
 }

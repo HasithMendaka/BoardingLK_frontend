@@ -688,6 +688,13 @@
                         "type": "integer",
                         "example": 1
                     },
+                    "bed_count": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "default": 1,
+                        "example": 2,
+                        "description": "Number of beds reserved in a shared room"
+                    },
                     "booking_date": {
                         "type": "string",
                         "format": "date-time"
@@ -6904,6 +6911,13 @@
                                         "minimum": 1,
                                         "example": 1,
                                         "description": "Optional number of plan periods; auto-calculates check_out_date"
+                                    },
+                                    "bed_count": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "default": 1,
+                                        "example": 2,
+                                        "description": "Number of beds to reserve in a shared room; defaults to 1"
                                     },
                                     "payment_method": {
                                         "type": "string",

@@ -409,6 +409,11 @@ export default function CustomerDashboardPage() {
                             {bk.boarding_name || `Boarding #${bk.boarding_id}`} •{" "}
                             Room {bk.room_number || bk.room_id}
                           </div>
+                          {Number(bk.bed_count ?? 1) > 1 && (
+                            <div className="text-xs font-lato text-[#626262]">
+                              {bk.bed_count} beds reserved
+                            </div>
+                          )}
                           <div className="text-xs font-lato text-[#626262]">
                             {bk.plan_name || "Rental Plan"} •{" "}
                             {String(bk.check_in_date).slice(0, 10)} →{" "}

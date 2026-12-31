@@ -115,6 +115,7 @@ function ListingDetailContent() {
   const [selectedPlanId, setSelectedPlanId] = useState<number | null>(null);
   const [bookingMode, setBookingMode] = useState<"dates" | "units">("dates");
   const [units, setUnits] = useState(1);
+  const [bedCount, setBedCount] = useState(1);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("online");
   const [notes, setNotes] = useState("");
   const [submittingBooking, setSubmittingBooking] = useState(false);
@@ -224,6 +225,28 @@ function ListingDetailContent() {
     selectedRoom?.rental_plans?.[0] ||
     null;
 
+  const isSharedRoom = Boolean(selectedRoom?.is_shared);
+  const availableBeds = isSharedRoom
+    ? Math.max(
+        0,
+        availability?.remaining_slots ??
+          selectedRoom?.remaining_slots ??
+          selectedRoom?.capacity ??
+          1
+      )
+    : 1;
+  const maxBookableBeds = isSharedRoom
+    ? Math.min(2, selectedRoom?.capacity ?? 1, availableBeds)
+    : 1;
+  const bookingPrice =
+    Number(activePlan?.price ?? 0) * (isSharedRoom ? bedCount : 1);
+
+  useEffect(() => {
+    if (maxBookableBeds > 0 && bedCount > maxBookableBeds) {
+      setBedCount(maxBookableBeds);
+    }
+  }, [bedCount, maxBookableBeds]);
+
   const handleSelectRoom = (room: RoomDetailItem) => {
     setSelectedRoomId(room.room_id);
     setActiveImageIdx(0);
@@ -231,6 +254,7 @@ function ListingDetailContent() {
     setAvailError(null);
     setBookingError(null);
     setNeedsGenderUpdate(false);
+    setBedCount(1);
     const firstPlan = room.rental_plans?.[0];
     setSelectedPlanId(firstPlan ? firstPlan.room_rental_plan_id : null);
   };
@@ -327,6 +351,12 @@ function ListingDetailContent() {
         return;
       }
     }
+    if (isSharedRoom && bedCount > maxBookableBeds) {
+      setBookingError(
+        `Only ${maxBookableBeds} bed${maxBookableBeds === 1 ? "" : "s"} currently available for those dates.`
+      );
+      return;
+    }
 
     setSubmittingBooking(true);
     setBookingError(null);
@@ -338,6 +368,7 @@ function ListingDetailContent() {
         ...(bookingMode === "dates"
           ? { check_out_date: checkOut }
           : { units: Math.max(1, units) }),
+        ...(isSharedRoom ? { bed_count: bedCount } : {}),
         payment_method: paymentMethod,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       });
@@ -920,6 +951,12 @@ function ListingDetailContent() {
                               {createdBooking.status}
                             </strong>
                           </div>
+                          {Number(createdBooking.bed_count ?? 1) > 1 && (
+                            <div className="flex justify-between">
+                              <span className="text-[#626262]">Beds:</span>
+                              <strong>{createdBooking.bed_count}</strong>
+                            </div>
+                          )}
                           <div className="flex justify-between">
                             <span className="text-[#626262]">Stay Dates:</span>
                             <strong>
@@ -1035,7 +1072,7 @@ function ListingDetailContent() {
                           </h3>
                           {activePlan && (
                             <span className="font-montserrat font-extrabold text-lg text-[#162b83]">
-                              Rs. {Number(activePlan.price).toLocaleString()}
+                              Rs. {bookingPrice.toLocaleString()}
                               <span className="text-[11px] font-lato font-normal text-[#818181]">
                                 {" "}
                                 / {activePlan.duration_type}
@@ -1083,6 +1120,42 @@ function ListingDetailContent() {
                             </div>
                           )}
                         </div>
+
+                        {isSharedRoom && (
+                          <div>
+                            <label
+                              htmlFor="booking-bed-count"
+                              className="block text-[11px] font-montserrat font-bold uppercase tracking-wider text-[#393a47] mb-1.5"
+                            >
+                              Beds to Book
+                            </label>
+                            <select
+                              id="booking-bed-count"
+                              value={bedCount}
+                              onChange={(event) =>
+                                setBedCount(Number(event.target.value))
+                              }
+                              disabled={maxBookableBeds < 1}
+                              className="w-full bg-[#f8f9fc] border border-[#e5e8ef] rounded-lg px-2.5 py-2 text-xs font-lato disabled:opacity-60"
+                            >
+                              {Array.from(
+                                { length: Math.max(1, maxBookableBeds) },
+                                (_, index) => index + 1
+                              ).map((count) => (
+                                <option key={count} value={count}>
+                                  {count} {count === 1 ? "bed" : "beds"}
+                                </option>
+                              ))}
+                            </select>
+                            <p className="mt-1 text-[11px] font-lato text-[#626262]">
+                              {availability &&
+                              typeof availability.remaining_slots === "number"
+                                ? `${availability.remaining_slots} bed${availability.remaining_slots === 1 ? "" : "s"} available for these dates. `
+                                : "Up to two beds can be reserved together. "}
+                              Estimated total: Rs. {bookingPrice.toLocaleString()}
+                            </p>
+                          </div>
+                        )}
 
                         {/* Date / Units Mode */}
                         <div>
@@ -1281,6 +1354,9 @@ function ListingDetailContent() {
                             disabled={
                               submittingBooking ||
                               !activePlan ||
+                              (isSharedRoom &&
+                                (maxBookableBeds < 1 ||
+                                  bedCount > maxBookableBeds)) ||
                               availability?.available === false ||
                               availability?.gender_compatible === false
                             }
