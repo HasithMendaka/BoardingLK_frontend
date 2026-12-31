@@ -97,9 +97,26 @@ export default function LandlordDashboardPage() {
   const [roomCapacity, setRoomCapacity] = useState(1);
   const [roomDesc, setRoomDesc] = useState("");
   const [uploadedImages, setUploadedImages] = useState<RoomImageRecord[]>([]);
+  const [uploadedImagePreviews, setUploadedImagePreviews] = useState<
+    Record<number, string>
+  >({});
+  const [uploadingImagePreviews, setUploadingImagePreviews] = useState<
+    Array<{ id: string; url: string }>
+  >([]);
+  const [roomUploadPreviews, setRoomUploadPreviews] = useState<
+    Record<number, Array<{ id: string; url: string }>>
+  >({});
+  const imagePreviewUrlsRef = useRef(new Map<number, string>());
   const [uploadingImages, setUploadingImages] = useState(false);
   const [uploadingRoomId, setUploadingRoomId] = useState<number | null>(null);
   const [submittingRoom, setSubmittingRoom] = useState(false);
+
+  useEffect(
+    () => () => {
+      imagePreviewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    },
+    []
+  );
 
   // Assign / Manage Room Rental Plans Modal state
   const [planModalRoom, setPlanModalRoom] = useState<RoomRecord | null>(null);
@@ -409,12 +426,32 @@ export default function LandlordDashboardPage() {
       return;
     }
     const selected = Array.from(files).slice(0, remainingSlots);
+    const previewBatch = selected.map((file, index) => ({
+      id: `${Date.now()}-${index}-${file.name}`,
+      url: URL.createObjectURL(file),
+    }));
+    const previewIds = new Set(previewBatch.map((preview) => preview.id));
+    setUploadingImagePreviews((prev) => [...prev, ...previewBatch]);
     setUploadingImages(true);
     setError(null);
+    let uploadSucceeded = false;
     try {
       const res = await boardingApi.uploadRoomImages(selected);
       const added = res.data.images || [];
+      const localPreviews: Record<number, string> = {};
+      added.forEach((image, index) => {
+        const previewUrl = previewBatch[index]?.url;
+        if (previewUrl) {
+          localPreviews[image.image_id] = previewUrl;
+          imagePreviewUrlsRef.current.set(image.image_id, previewUrl);
+        }
+      });
+      previewBatch.slice(added.length).forEach((preview) => {
+        URL.revokeObjectURL(preview.url);
+      });
+      setUploadedImagePreviews((prev) => ({ ...prev, ...localPreviews }));
       setUploadedImages((prev) => [...prev, ...added]);
+      uploadSucceeded = true;
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -422,8 +459,42 @@ export default function LandlordDashboardPage() {
           : "Failed to upload room images."
       );
     } finally {
+      setUploadingImagePreviews((prev) =>
+        prev.filter((preview) => !previewIds.has(preview.id))
+      );
+      if (!uploadSucceeded) {
+        previewBatch.forEach((preview) => URL.revokeObjectURL(preview.url));
+      }
       setUploadingImages(false);
     }
+  };
+
+  const releaseUploadedImagePreview = (imageId: number) => {
+    const previewUrl = imagePreviewUrlsRef.current.get(imageId);
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      imagePreviewUrlsRef.current.delete(imageId);
+    }
+    setUploadedImagePreviews((prev) => {
+      const next = { ...prev };
+      delete next[imageId];
+      return next;
+    });
+  };
+
+  const releaseUploadedImagePreviews = (imageIds: number[]) => {
+    imageIds.forEach((imageId) => {
+      const previewUrl = imagePreviewUrlsRef.current.get(imageId);
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        imagePreviewUrlsRef.current.delete(imageId);
+      }
+    });
+    setUploadedImagePreviews((prev) => {
+      const next = { ...prev };
+      imageIds.forEach((imageId) => delete next[imageId]);
+      return next;
+    });
   };
 
   const handleRemovePendingImage = async (imageId: number) => {
@@ -433,6 +504,7 @@ export default function LandlordDashboardPage() {
       setUploadedImages((prev) =>
         prev.filter((img) => img.image_id !== imageId)
       );
+      releaseUploadedImagePreview(imageId);
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : "Failed to remove image."
@@ -449,6 +521,9 @@ export default function LandlordDashboardPage() {
       );
       setUploadedImages([]);
     }
+    releaseUploadedImagePreviews(
+      uploadedImages.map((image) => image.image_id)
+    );
     setShowAddRoom(false);
   };
 
@@ -476,6 +551,9 @@ export default function LandlordDashboardPage() {
       setRoomDesc("");
       setRoomCapacity(1);
       setUploadedImages([]);
+      releaseUploadedImagePreviews(
+        uploadedImages.map((image) => image.image_id)
+      );
       setShowAddRoom(false);
       setActionMsg("Room added successfully.");
       await loadScopedBoardingData(selectedBoarding.boarding_id);
@@ -492,11 +570,34 @@ export default function LandlordDashboardPage() {
   ) => {
     if (!files || files.length === 0 || !selectedBoarding) return;
     const selected = Array.from(files).slice(0, 10);
+    const previewBatch = selected.map((file, index) => ({
+      id: `${roomId}-${Date.now()}-${index}-${file.name}`,
+      url: URL.createObjectURL(file),
+    }));
+    setRoomUploadPreviews((prev) => ({
+      ...prev,
+      [roomId]: [...(prev[roomId] || []), ...previewBatch],
+    }));
     setUploadingRoomId(roomId);
     setError(null);
     setActionMsg(null);
+    let uploadSucceeded = false;
     try {
-      await boardingApi.uploadRoomImages(selected, roomId);
+      const res = await boardingApi.uploadRoomImages(selected, roomId);
+      const added = res.data.images || [];
+      const localPreviews: Record<number, string> = {};
+      added.forEach((image, index) => {
+        const previewUrl = previewBatch[index]?.url;
+        if (previewUrl) {
+          localPreviews[image.image_id] = previewUrl;
+          imagePreviewUrlsRef.current.set(image.image_id, previewUrl);
+        }
+      });
+      previewBatch.slice(added.length).forEach((preview) => {
+        URL.revokeObjectURL(preview.url);
+      });
+      setUploadedImagePreviews((prev) => ({ ...prev, ...localPreviews }));
+      uploadSucceeded = true;
       setActionMsg(`Uploaded ${selected.length} photo(s) to room #${roomId}.`);
       await loadScopedBoardingData(selectedBoarding.boarding_id);
     } catch (err) {
@@ -506,6 +607,14 @@ export default function LandlordDashboardPage() {
           : "Failed to upload photos to room."
       );
     } finally {
+      setRoomUploadPreviews((prev) => {
+        const next = { ...prev };
+        delete next[roomId];
+        return next;
+      });
+      if (!uploadSucceeded) {
+        previewBatch.forEach((preview) => URL.revokeObjectURL(preview.url));
+      }
       setUploadingRoomId(null);
     }
   };
@@ -519,6 +628,7 @@ export default function LandlordDashboardPage() {
     setActionMsg(null);
     try {
       await boardingApi.deleteRoomImage(roomId, imageId);
+      releaseUploadedImagePreview(imageId);
       setActionMsg("Room image removed.");
       await loadScopedBoardingData(selectedBoarding.boarding_id);
     } catch (err) {
@@ -1398,7 +1508,10 @@ export default function LandlordDashboardPage() {
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
-                              src={resolveMediaUrl(img.image_url)}
+                              src={
+                                uploadedImagePreviews[img.image_id] ||
+                                resolveMediaUrl(img.image_url)
+                              }
                               alt={img.caption || `Room image ${img.image_id}`}
                               className="w-full h-full object-cover"
                             />
@@ -1412,6 +1525,26 @@ export default function LandlordDashboardPage() {
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {uploadingImagePreviews.length > 0 && (
+                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 mt-3">
+                        {uploadingImagePreviews.map((preview) => (
+                          <div
+                            key={preview.id}
+                            className="relative aspect-square rounded-lg overflow-hidden border border-[#e5e8ef] bg-gray-100"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={preview.url}
+                              alt="Selected room photo preview"
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute inset-x-1 bottom-1 rounded bg-black/65 px-1.5 py-1 text-center text-[9px] font-montserrat font-bold text-white">
+                              Uploading
+                            </span>
                           </div>
                         ))}
                       </div>
@@ -1443,6 +1576,7 @@ export default function LandlordDashboardPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {rooms.map((r) => {
                   const cardPlans = r.rental_plans || r.room_rental_plans || [];
+                  const roomPreviewImages = roomUploadPreviews[r.room_id] || [];
                   return (
                     <div
                       key={r.room_id}
@@ -1497,7 +1631,10 @@ export default function LandlordDashboardPage() {
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
-                                  src={resolveMediaUrl(img.image_url)}
+                                  src={
+                                    uploadedImagePreviews[img.image_id] ||
+                                    resolveMediaUrl(img.image_url)
+                                  }
                                   alt={
                                     img.caption || `${r.room_number} photo`
                                   }
@@ -1516,6 +1653,26 @@ export default function LandlordDashboardPage() {
                                 >
                                   <X className="w-3 h-3" />
                                 </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {roomPreviewImages.length > 0 && (
+                          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                            {roomPreviewImages.map((preview) => (
+                              <div
+                                key={preview.id}
+                                className="relative w-16 h-16 rounded-lg overflow-hidden border border-[#e5e8ef] bg-gray-100 shrink-0"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={preview.url}
+                                  alt="Selected room photo preview"
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="absolute inset-x-0 bottom-0 bg-black/65 px-1 py-0.5 text-center text-[8px] font-montserrat font-bold text-white">
+                                  Uploading
+                                </span>
                               </div>
                             ))}
                           </div>
