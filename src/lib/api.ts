@@ -4,6 +4,7 @@ import type {
   AuthUser,
   ChangePasswordRequest,
   DeactivateAccountRequest,
+  GoogleSignInRequest,
   LoginRequest,
   RegisterRequest,
   UpdateProfileRequest,
@@ -35,8 +36,13 @@ import type {
   RoomAvailabilityResponse,
 } from "@/types/listings";
 
+const DEFAULT_API_URL =
+  process.env.NODE_ENV === "production"
+    ? "https://boardinglkbackend-production.up.railway.app"
+    : "http://localhost:4000";
+
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:4000";
+  process.env.API_URL?.replace(/\/+$/, "") || DEFAULT_API_URL;
 
 export function resolveMediaUrl(url?: string | null): string {
   if (!url) return "";
@@ -160,6 +166,14 @@ export const authApi = {
 
   login(data: LoginRequest) {
     return apiRequest<ApiSuccessResponse<AuthSuccessData>>("/api/auth/login", {
+      method: "POST",
+      body: data,
+      token: null,
+    });
+  },
+
+  googleSignIn(data: GoogleSignInRequest) {
+    return apiRequest<ApiSuccessResponse<{ token: string }>>("/api/auth/google", {
       method: "POST",
       body: data,
       token: null,

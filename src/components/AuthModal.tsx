@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Script from "next/script";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -24,6 +25,36 @@ import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/lib/api";
 import type { Gender } from "@/types/auth";
 
+interface GoogleCredentialResponse {
+  credential?: string;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize(options: {
+            client_id: string;
+            callback: (response: GoogleCredentialResponse) => void;
+          }): void;
+          renderButton(
+            parent: HTMLElement,
+            options: {
+              theme: "outline";
+              size: "large";
+              text: "signin_with" | "signup_with";
+              shape: "rectangular";
+              width: number;
+              logo_alignment: "left";
+            }
+          ): void;
+        };
+      };
+    };
+  }
+}
+
 export interface AuthModalState {
   isOpen: boolean;
   tab: "login" | "register";
@@ -38,33 +69,6 @@ interface AuthModalProps {
   onClose: () => void;
 }
 
-function GoogleIcon() {
-  return (
-    <svg
-      className="w-4 h-4 shrink-0"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-      <path
-        fill="#4285F4"
-        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-      />
-    </svg>
-  );
-}
-
 /**
  * Split-panel Authentication Modal (Sign In / Create Account) with Google Sign-In UI.
  */
@@ -75,7 +79,7 @@ export default function AuthModal({
   onClose,
 }: AuthModalProps) {
   const router = useRouter();
-  const { login, register, user } = useAuth();
+  const { login, register, user, completeGoogleSignIn } = useAuth();
   const [authTab, setAuthTab] = useState<"login" | "register">(initialTab);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -93,30 +97,160 @@ export default function AuthModal({
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [googleNotice, setGoogleNotice] = useState<string | null>(null);
+  const [googleScriptReady, setGoogleScriptReady] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleProfileRequired, setGoogleProfileRequired] = useState(false);
+  const [pendingGoogleIdToken, setPendingGoogleIdToken] = useState<string | null>(
+    null
+  );
   const [authSuccess, setAuthSuccess] = useState(false);
+  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
+  const googleButtonRef = useRef<HTMLDivElement>(null);
+  const googleClientInitializedRef = useRef(false);
+  const googleFlowRef = useRef({ authTab, authRole, landlordFlow });
+  googleFlowRef.current = { authTab, authRole, landlordFlow };
 
-  const handleGoogleSignIn = () => {
+  const handleGoogleCredential = useCallback(
+    async (response: GoogleCredentialResponse) => {
+      const { authTab: currentTab, authRole: currentRole, landlordFlow: isLandlordFlow } =
+        googleFlowRef.current;
+
+      setAuthError(null);
+      setGoogleNotice(null);
+      if (!response.credential) {
+        setAuthError("Google did not return an ID token. Please try again.");
+        return;
+      }
+
+      setGoogleLoading(true);
+      try {
+        const authedUser = await completeGoogleSignIn(
+          response.credential,
+          currentTab === "register" ? { role: currentRole } : undefined
+        );
+
+        if (isLandlordFlow) {
+          if (authedUser.role === "landlord") {
+            onClose();
+            router.push("/dashboard/landlord?action=add");
+            return;
+          }
+          setAuthError(
+            `Signed in as ${authedUser.role}. Please use a Landlord account to add a boarding house.`
+          );
+          return;
+        }
+
+        setAuthSuccess(true);
+      } catch (err) {
+        if (
+          err instanceof ApiError &&
+          /(nic|phone|full.?name|role).*(required|missing)|(required|missing).*(nic|phone|full.?name|role)/i.test(
+            err.message
+          )
+        ) {
+          setPendingGoogleIdToken(response.credential);
+          setGoogleProfileRequired(true);
+          setAuthFullName("");
+          setAuthPhone("");
+          setAuthNic("");
+          setAuthError(null);
+          return;
+        }
+        setAuthError(
+          err instanceof Error
+            ? err.message
+            : "Google sign-in failed. Please try again."
+        );
+      } finally {
+        setGoogleLoading(false);
+      }
+    },
+    [completeGoogleSignIn, onClose, router]
+  );
+
+  const handleGoogleProfileSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     setAuthError(null);
-    setGoogleNotice(null);
 
-    const configuredGoogleUrl =
-      process.env.NEXT_PUBLIC_GOOGLE_AUTH_URL?.trim() || "";
-    if (configuredGoogleUrl) {
-      const url = new URL(configuredGoogleUrl, window.location.origin);
-      if (authTab === "register") {
-        url.searchParams.set("role", authRole);
-      }
-      if (landlordFlow) {
-        url.searchParams.set("redirect", "/dashboard/landlord?action=add");
-      }
-      window.location.href = url.toString();
+    if (!pendingGoogleIdToken) {
+      setGoogleProfileRequired(false);
+      setAuthError("Please start Google sign-in again.");
       return;
     }
 
-    setGoogleNotice(
-      "Google Sign-In is not connected to a backend OAuth endpoint yet (API.json currently provides email & password login). Please sign in or register using your email below."
-    );
+    setGoogleLoading(true);
+    try {
+      const authedUser = await completeGoogleSignIn(pendingGoogleIdToken, {
+        role: authRole,
+        full_name: authFullName.trim(),
+        phone: authPhone.trim(),
+        nic: authNic.trim(),
+      });
+      setPendingGoogleIdToken(null);
+      setGoogleProfileRequired(false);
+
+      if (landlordFlow) {
+        if (authedUser.role === "landlord") {
+          onClose();
+          router.push("/dashboard/landlord?action=add");
+          return;
+        }
+        setAuthError(
+          `Signed in as ${authedUser.role}. Please use a Landlord account to add a boarding house.`
+        );
+        return;
+      }
+
+      setAuthSuccess(true);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : "We couldn’t complete your profile. Please try again."
+      );
+    } finally {
+      setGoogleLoading(false);
+    }
   };
+
+  useEffect(() => {
+    const googleIdentity = window.google?.accounts.id;
+    if (
+      !googleScriptReady ||
+      !googleClientId ||
+      !googleIdentity ||
+      googleClientInitializedRef.current
+    ) {
+      return;
+    }
+
+    googleIdentity.initialize({
+      client_id: googleClientId,
+      callback: (response) => void handleGoogleCredential(response),
+    });
+    googleClientInitializedRef.current = true;
+  }, [googleClientId, googleScriptReady, handleGoogleCredential]);
+
+  useEffect(() => {
+    const container = googleButtonRef.current;
+    const googleIdentity = window.google?.accounts.id;
+    if (!googleScriptReady || !googleClientId || !container || !googleIdentity) {
+      return;
+    }
+
+    container.replaceChildren();
+    googleIdentity.renderButton(container, {
+      theme: "outline",
+      size: "large",
+      text: authTab === "login" ? "signin_with" : "signup_with",
+      shape: "rectangular",
+      width: Math.min(360, container.clientWidth || 320),
+      logo_alignment: "left",
+    });
+
+    return () => container.replaceChildren();
+  }, [authTab, googleClientId, googleScriptReady]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -305,6 +439,99 @@ export default function AuthModal({
                 Continue <ArrowRight className="w-4 h-4" />
               </button>
             </div>
+          ) : googleProfileRequired ? (
+            <div className="space-y-5 py-2">
+              <div>
+                <h3 className="font-montserrat text-xl font-extrabold text-[#162b83]">
+                  Complete your BoardingLK profile
+                </h3>
+                <p className="mt-2 font-lato text-sm text-[#626262]">
+                  Add the details below to finish creating your BoardingLK
+                  account with Google.
+                </p>
+              </div>
+
+              {authError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{authError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleGoogleProfileSubmit} className="space-y-3">
+                <div>
+                  <label className="mb-1.5 block text-[10px] font-montserrat font-bold uppercase tracking-wider text-[#626262]">
+                    Account type
+                  </label>
+                  <select
+                    value={authRole}
+                    onChange={(event) =>
+                      setAuthRole(event.target.value as "customer" | "landlord")
+                    }
+                    className="w-full rounded-xl border border-[#e5e8ef] bg-[#f8f9fc] px-3 py-2.5 text-xs font-lato focus:border-[#162b83] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#162b83]/15"
+                  >
+                    <option value="customer">Tenant</option>
+                    <option value="landlord">Landlord</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[10px] font-montserrat font-bold uppercase tracking-wider text-[#626262]">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="name"
+                    value={authFullName}
+                    onChange={(event) => setAuthFullName(event.target.value)}
+                    className="w-full rounded-xl border border-[#e5e8ef] bg-[#f8f9fc] px-3 py-2.5 text-xs font-lato focus:border-[#162b83] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#162b83]/15"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[10px] font-montserrat font-bold uppercase tracking-wider text-[#626262]">
+                    Phone
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    autoComplete="tel"
+                    value={authPhone}
+                    onChange={(event) => setAuthPhone(event.target.value)}
+                    placeholder="0771234567"
+                    className="w-full rounded-xl border border-[#e5e8ef] bg-[#f8f9fc] px-3 py-2.5 text-xs font-lato focus:border-[#162b83] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#162b83]/15"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[10px] font-montserrat font-bold uppercase tracking-wider text-[#626262]">
+                    NIC
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="off"
+                    value={authNic}
+                    onChange={(event) => setAuthNic(event.target.value)}
+                    placeholder="200012345678"
+                    className="w-full rounded-xl border border-[#e5e8ef] bg-[#f8f9fc] px-3 py-2.5 text-xs font-lato focus:border-[#162b83] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#162b83]/15"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={googleLoading}
+                  className="btn-mountain-primary mt-2 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-xs font-montserrat font-bold uppercase tracking-wider disabled:opacity-60"
+                >
+                  {googleLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {googleLoading ? "Finishing setup..." : "Continue"}
+                </button>
+              </form>
+            </div>
           ) : (
             <div className="space-y-4">
               {landlordFlow && (
@@ -353,18 +580,36 @@ export default function AuthModal({
 
               {/* Google Sign-In Button */}
               <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-[#f8f9fc] border border-[#d9dfeb] hover:border-[#162b83]/40 text-[#393a47] font-montserrat font-bold text-xs flex items-center justify-center gap-2.5 shadow-xs hover:shadow-sm transition-all cursor-pointer"
-                >
-                  <GoogleIcon />
-                  <span>
-                    {authTab === "login"
-                      ? "Sign in with Google"
-                      : "Sign up with Google"}
-                  </span>
-                </button>
+                {googleClientId ? (
+                  <>
+                    <div
+                      ref={googleButtonRef}
+                      className={`flex min-h-10 w-full justify-center ${
+                        googleLoading ? "pointer-events-none opacity-60" : ""
+                      }`}
+                    />
+                    <Script
+                      src="https://accounts.google.com/gsi/client"
+                      strategy="afterInteractive"
+                      onReady={() => setGoogleScriptReady(true)}
+                      onError={() =>
+                        setGoogleNotice(
+                          "Google Sign-In could not load. Please refresh and try again."
+                        )
+                      }
+                    />
+                    {googleLoading && (
+                      <p className="text-center text-xs font-lato text-[#626262]">
+                        Signing in with Google…
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-lato">
+                    Google Sign-In needs a web OAuth client ID. Configure
+                    NEXT_PUBLIC_GOOGLE_CLIENT_ID in the environment and redeploy.
+                  </div>
+                )}
 
                 {googleNotice && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-lato flex items-start gap-2">

@@ -16,6 +16,7 @@ import {
 } from "@/lib/api";
 import type {
   AuthUser,
+  GoogleSignInRequest,
   LoginRequest,
   RegisterRequest,
 } from "@/types/auth";
@@ -26,6 +27,10 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (payload: LoginRequest) => Promise<AuthUser>;
+  completeGoogleSignIn: (
+    googleIdToken: string,
+    profile?: Omit<GoogleSignInRequest, "idToken">
+  ) => Promise<AuthUser>;
   register: (payload: RegisterRequest) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<AuthUser | null>;
@@ -109,6 +114,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return loggedInUser;
   }, []);
 
+  const completeGoogleSignIn = useCallback(
+    async (
+      googleIdToken: string,
+      profile?: Omit<GoogleSignInRequest, "idToken">
+    ): Promise<AuthUser> => {
+      const authRes = await authApi.googleSignIn({
+        idToken: googleIdToken,
+        ...profile,
+      });
+      const boardingToken = authRes.data.token;
+      const userRes = await authApi.me(boardingToken);
+      const authenticatedUser = userRes.data.user;
+      setStoredToken(boardingToken);
+      setToken(boardingToken);
+      setUser(authenticatedUser);
+      return authenticatedUser;
+    },
+    []
+  );
+
   const register = useCallback(
     async (payload: RegisterRequest): Promise<AuthUser> => {
       const res = await authApi.register(payload);
@@ -141,12 +166,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isLoading,
       isAuthenticated: Boolean(user && token),
       login,
+      completeGoogleSignIn,
       register,
       logout,
       refreshUser,
       setUser,
     }),
-    [user, token, isLoading, login, register, logout, refreshUser]
+    [
+      user,
+      token,
+      isLoading,
+      login,
+      completeGoogleSignIn,
+      register,
+      logout,
+      refreshUser,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
