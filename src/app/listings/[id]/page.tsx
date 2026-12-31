@@ -363,9 +363,21 @@ function ListingDetailContent() {
         payment_method: paymentMethod,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       });
-      setCreatedBooking(res.data.booking);
+      const booking = res.data.booking;
+      setCreatedBooking(booking);
       setCreatedInvoice(res.data.invoice);
       setPaymentDone(res.data.invoice?.payment_status === "paid");
+      if (
+        selectedRoom &&
+        booking.check_in_date &&
+        booking.check_out_date
+      ) {
+        void handleCheckAvailability(
+          selectedRoom.room_id,
+          String(booking.check_in_date).slice(0, 10),
+          String(booking.check_out_date).slice(0, 10)
+        );
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         setBookingError(err.message);
